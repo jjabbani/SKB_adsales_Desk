@@ -391,6 +391,27 @@ table.grid tr.tot td.dim{background:#f7f9fc}
 .yadd{border:1px dashed #c2cddd;background:transparent;color:var(--muted);padding:6px 10px;
   border-radius:7px;font-weight:700}
 .yadd:hover{border-color:var(--brand);color:var(--brand)}
+
+/* ---------- 데이터 백업 · 복원 ---------- */
+.bk-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:760px){.bk-grid{grid-template-columns:1fr}}
+.bk-box{border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:#fbfcfe}
+.bk-t{font-weight:800;font-size:13.5px;margin-bottom:6px}
+.bk-ul{margin:0 0 12px;padding-left:18px;color:var(--muted);font-size:12.5px;line-height:1.75}
+.bk-ul b{color:var(--text)}
+.bk-stat{font-size:11.5px;font-weight:700;padding:3px 10px;border-radius:20px;white-space:nowrap}
+.bk-stat.ok{background:#e6f5ee;color:#0f7a52}
+.bk-stat.warn{background:#fff3e0;color:#a8620a}
+.rs-head{margin:14px 0 8px}
+table.rs-tbl{font-size:12.5px;border:1px solid var(--line);border-radius:8px}
+table.rs-tbl tr.rs-hot td{background:#eef4ff}
+table.rs-tbl tr.rs-warn td{background:#fff8ec}
+.rs-modes{display:grid;gap:8px;margin:14px 0 10px}
+.rs-modes label{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:9px;
+  padding:10px 12px;cursor:pointer;font-size:12.5px;line-height:1.6}
+.rs-modes label:has(input:checked){border-color:var(--brand);background:var(--brand-soft)}
+.rs-modes input{margin-top:3px}
+.rs-sum{font-size:12.5px;background:#f7f9fc;border:1px solid var(--line2);border-radius:8px;padding:9px 12px;margin-top:10px}
 </style>
 </head>
 <body>
@@ -791,6 +812,7 @@ table.grid tr.tot td.dim{background:#f7f9fc}
       </div>
     </div>
     <div id="roleNote" class="role-note"></div>
+    <div class="card" id="backupCard" style="margin-bottom:12px"></div>
     <div class="card" id="targetCard"></div>
     <div class="card" id="pgtCard" style="margin-top:12px"></div>
     <div class="set-grid" id="setGrid"></div>
@@ -896,6 +918,44 @@ table.grid tr.tot td.dim{background:#f7f9fc}
       <div class="spacer"></div>
       <button class="btn" data-close="upModal">닫기</button>
       <button id="btnDoImport" class="btn primary" disabled>등록 실행</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 백업 복원 모달 ================= -->
+<div id="restoreModal" class="modal-bg hide">
+  <div class="modal" style="max-width:820px">
+    <div class="modal-h"><h3>백업 파일로 복원</h3><button class="btn ghost sm x" data-close="restoreModal">✕</button></div>
+    <div class="modal-b">
+      <div id="rsDrop" class="drop">
+        <div style="font-size:26px">🗂️</div>
+        <div style="margin-top:6px"><b>전체 백업 파일(.xlsx)을 끌어다 놓거나 클릭</b>해서 선택하세요.</div>
+        <div class="hint">고르기만 해서는 아무것도 바뀌지 않습니다. 지금 데이터와 비교한 결과를 먼저 보여 드립니다.</div>
+        <input id="rsFile" type="file" accept=".xlsx" class="hide">
+      </div>
+      <div id="rsPreview" class="hide"></div>
+      <div id="rsOpts" class="hide">
+        <div class="rs-modes">
+          <label><input type="radio" name="rsMode" value="add" checked>
+            <span><b>사라진 건만 되살리기</b> (권장)<br><span class="hint" style="margin:0">백업에만 있는 건을 다시 넣습니다. 지금 있는 데이터는 바꾸거나 지우지 않습니다.</span></span></label>
+          <label><input type="radio" name="rsMode" value="replace">
+            <span><b>백업 시점으로 되돌리기</b><br><span class="hint" style="margin:0">백업 이후 고친 건은 되돌리고, 새로 등록한 건은 지웁니다. 실행 직전 지금 상태를 자동으로 백업합니다.</span></span></label>
+        </div>
+        <label class="hint" style="display:flex;align-items:center;gap:6px;margin:0">
+          <input type="checkbox" id="rsWithSet"> <span id="rsSetLbl">설정값도 백업 시점으로 되돌리기</span></label>
+        <div id="rsConfirmBox" class="hide" style="margin-top:10px">
+          <label class="lb">확인을 위해 <b style="color:var(--danger)">복원</b> 을 입력해 주세요</label>
+          <input id="rsConfirm" class="fld" style="max-width:220px" placeholder="복원">
+        </div>
+        <div id="rsSummary" class="rs-sum"></div>
+      </div>
+      <div id="rsMsg" class="msg"></div>
+    </div>
+    <div class="modal-f">
+      <span class="hint" style="margin:0">복원은 팀장·마스터만 할 수 있습니다.</span>
+      <div class="spacer"></div>
+      <button class="btn" data-close="restoreModal">닫기</button>
+      <button id="btnDoRestore" class="btn primary" disabled>사라진 건 되살리기</button>
     </div>
   </div>
 </div>
@@ -1120,11 +1180,11 @@ function toExcelDate(iso){
   const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})$/);
   return m ? `${m[1]}. ${m[2]}. ${Number(m[3])}` : String(iso);
 }
-function toast(msg){
+function toast(msg, ms){
   const el = document.createElement("div");
   el.className = "toast"; el.textContent = msg;
   document.body.appendChild(el);
-  setTimeout(()=>el.remove(), 2600);
+  setTimeout(()=>el.remove(), ms || 2600);
 }
 function fillSelect(el, list, firstLabel, firstValue){
   if(el && el.classList && el.classList.contains("ms")) return msSetOptions(el, list);
@@ -1377,6 +1437,7 @@ async function boot(session){
   await loadMembers();
   await loadYears();
   await loadYear(YEARS.includes(new Date().getFullYear()) ? new Date().getFullYear() : YEARS[YEARS.length-1]);
+  remindBackup();
 }
 
 /* ===================== 설정 · 연도 ===================== */
@@ -1387,7 +1448,7 @@ async function loadSettings(){
     let items = r.items;
     if(typeof items === "string"){ try{ items = JSON.parse(items); }catch(e){ items = null; } }
     if(r.key === "targets" || r.key === "rep_targets"
-       || r.key === "product_targets" || r.key === "forecast"){
+       || r.key === "product_targets" || r.key === "forecast" || r.key === "last_backup"){
       if(items && typeof items === "object" && !Array.isArray(items)) SETTINGS[r.key] = items;
     }
     else if(Array.isArray(items)) SETTINGS[r.key] = items;
@@ -3029,6 +3090,7 @@ function renderSettings(){
        이름을 바꾸면 <b>이미 등록된 데이터의 값도 함께 바꿀지</b> 물어봅니다.`
     : `현재 권한 <b>팀원</b> — 선택 항목은 보기만 가능합니다. 추가·수정이 필요하면 팀장 또는 마스터에게 요청해 주세요.`;
 
+  renderBackupCard();
   renderTargetEditor();
   renderProductTargetEditor();
   renderMembers();
@@ -3458,7 +3520,7 @@ function renderProductTargetEditor(){
       </table>
     </div>
     <div class="tbl-foot"><span class="hint" style="margin:0">${admin
-      ? `신규BM 은 하위 ${(PGOAL_ROWS.find(r=>r.goal==="sum")||{kids:[]}).kids.length}개 상품의 합으로 자동 계산됩니다. \u0028화면 접힘\u0029 항목도 합계에는 들어가므로 목표를 그대로 입력하시면 됩니다. 지역광고는 실시간에 포함됩니다.`
+      ? `신규BM 은 하위 ${(PGOAL_ROWS.find(r=>r.goal==="sum")||{kids:[]}).kids.length}개 상품의 합으로 자동 계산됩니다. (화면 접힘) 항목도 합계에는 들어가므로 목표를 그대로 입력하시면 됩니다. 지역광고는 실시간에 포함됩니다.`
       : "상품별 매출목표는 팀장·마스터만 수정할 수 있습니다."}</span></div>`;
 
   $("pgtYear").onchange = ()=>{ PGT_YEAR = Number($("pgtYear").value); renderProductTargetEditor(); };
@@ -4139,6 +4201,459 @@ function exportMonthlyExcel(){
 }
 </script>
 <script>
+/* =====================================================================
+   전체 백업 · 백업 복원
+   ---------------------------------------------------------------------
+   · 전체 백업 : 모든 연도의 매출 데이터 + 설정값(매출목표·상품별 목표·렙사 목표·
+                 추가예상·선택 항목)을 엑셀 파일 1개로 내려받습니다.
+                 [안내] [매출(보기용)] 시트는 사람이 보는 용도,
+                 [DB_…] 시트는 되살릴 때 쓰는 원본(한 줄 = 한 건, JSON)입니다.
+   · 백업 복원 : 백업 파일을 올리면 지금 DB 와 비교해 보여 주고, 두 가지 중 골라 되살립니다.
+       ① 사라진 건만 되살리기 — 지금 데이터는 건드리지 않고, 백업에만 있는 건을 다시 넣습니다.
+       ② 백업 시점으로 되돌리기 — 백업 이후 바뀐 건은 되돌리고, 새로 생긴 건은 지웁니다.
+          (실행 직전 지금 상태를 "복원전_자동백업" 파일로 먼저 내려받습니다)
+   · Supabase 무료 플랜은 자동 백업이 없어 이 파일이 유일한 복구 수단입니다.
+   ===================================================================== */
+const BACKUP_FORMAT = "sales-desk-backup v1";
+const BACKUP_REMIND_DAYS = 30;
+/* 되살릴 때 DB 에 다시 넣는 칸 — fiscal_year 처럼 DB 가 스스로 계산하는 칸은 넣지 않습니다 */
+const ROW_KEYS = ["id", ...COLS.map(c=>c.k), "created_by","created_name","updated_by","updated_name","created_at","updated_at"];
+const CELL_MAX = 30000;                                  // 엑셀 한 칸 글자 수 제한(32,767) 여유
+const SKIP_RESTORE_KEYS = ["last_backup"];               // 백업 기록 자체는 되돌리지 않습니다
+let RS = null;                                           // 복원 미리보기 상태
+
+const splitCells = s => { const a = []; for(let i=0;i<s.length;i+=CELL_MAX) a.push(s.slice(i, i+CELL_MAX)); return a.length ? a : [""]; };
+const joinCells  = arr => (arr||[]).filter(v=>v!=null && v!=="").map(String).join("");
+const nowStamp   = () => { const d = new Date(), p = n=>String(n).padStart(2,"0");
+  return `${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`; };
+
+/** 엑셀 파일 내려받기 — 파일 이름이 그대로 유지되도록 직접 내려받습니다 */
+function saveWorkbook(wb, file){
+  const buf = XLSX.write(wb, { bookType:"xlsx", type:"array" });
+  const url = URL.createObjectURL(new Blob([buf], { type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = file; document.body.appendChild(a); a.click();
+  setTimeout(()=>{ a.remove(); URL.revokeObjectURL(url); }, 1500);
+}
+/** 전 연도 매출 데이터 — 1,000건씩 끊어서 모두 받습니다 */
+async function fetchAllSalesRows(onProgress){
+  const out = [];
+  for(let from=0; ; from+=1000){
+    const { data, error } = await sb.from("sales_rows").select("*")
+      .order("id", { ascending:true }).range(from, from+999);
+    if(error) throw error;
+    out.push(...(data||[]));
+    if(onProgress) onProgress(out.length);
+    if(!data || data.length < 1000) break;
+  }
+  return dedupeById(out);
+}
+async function fetchAllSettings(){
+  const { data, error } = await sb.from("app_settings").select("*");
+  if(error) throw error;
+  return data || [];
+}
+const settingItems = s => {
+  let v = s.items;
+  if(typeof v === "string"){ try{ v = JSON.parse(v); }catch(e){} }
+  return v;
+};
+
+/** 연도별 건수·금액 요약 */
+function yearSummary(rows){
+  const m = {};
+  rows.forEach(r=>{
+    const y = Number(String(r.revenue_month || r.propose_month || "").slice(0,4)) || 0;
+    const t = m[y] || (m[y] = { y, n:0, win:0, winAmt:0, amt:0 });
+    const a = Number(r.amount)||0;
+    t.n++; t.amt += a;
+    if(r.stage === "수주"){ t.win++; t.winAmt += a; }
+  });
+  return Object.values(m).sort((a,b)=>a.y-b.y);
+}
+
+/** 백업 엑셀 만들기 */
+function buildBackupWorkbook(rows, settings){
+  const wb = XLSX.utils.book_new();
+  const at = new Date().toISOString();
+  const ys = yearSummary(rows);
+
+  /* ① 안내 */
+  const guide = [
+    ["광고영업팀 매출관리 데스크 — 전체 백업"],
+    [],
+    ["백업 시각", stamp(at)],
+    ["백업한 사람", ME ? ME.name : ""],
+    ["매출 데이터", `${comma(rows.length)}건 (전 연도)`],
+    ["설정값", `${comma(settings.length)}개 (매출목표·상품별 목표·렙사 목표·추가예상·선택 항목 등)`],
+    [],
+    ["연도", "전체 건수", "수주 건수", "수주 금액(원)", "전체 금액(원)"],
+    ...ys.map(t=>[t.y ? `${t.y}년` : "(연도 없음)", t.n, t.win, t.winAmt, t.amt]),
+    [],
+    ["되살리는 방법", "매출관리 데스크 › 설정 › 데이터 백업·복원 › [백업 파일로 복원]에서 이 파일을 고르면 됩니다."],
+    ["주의", "이름이 DB_ 로 시작하는 시트는 복원용 원본입니다. 내용을 고치거나 지우지 마세요."],
+    ["형식", BACKUP_FORMAT]
+  ];
+  const ws0 = XLSX.utils.aoa_to_sheet(guide);
+  ws0["!cols"] = [{wch:16},{wch:70},{wch:12},{wch:18},{wch:18}];
+  XLSX.utils.book_append_sheet(wb, ws0, "안내");
+
+  /* ② 매출(보기용) — 기존 엑셀 양식 + 등록·수정 정보 */
+  const sorted = rows.slice().sort((a,b)=>
+    String(a.revenue_month||"").localeCompare(String(b.revenue_month||"")) ||
+    String(a.propose_date||"").localeCompare(String(b.propose_date||"")));
+  const head = ["NO", ...COLS.map(c=>c.x), "등록자", "등록일", "수정자", "수정일"];
+  const view = [head, ...sorted.map((r,i)=>[ i+1, ...COLS.map(c=>{
+      if(c.type==="date")  return toExcelDate(r[c.k]);
+      if(c.type==="month") return monthLabel(r[c.k]);
+      if(c.type==="num")   return Number(r[c.k])||0;
+      return r[c.k] || "";
+    }), r.created_name||"", stamp(r.created_at), r.updated_name||"", stamp(r.updated_at) ])];
+  const ws1 = XLSX.utils.aoa_to_sheet(view);
+  ws1["!cols"] = head.map((h,i)=>({ wch: i===0 ? 6 : 13 }));
+  XLSX.utils.book_append_sheet(wb, ws1, "매출(보기용)");
+
+  /* ③ 복원용 원본 */
+  const rowsAoa = [["id", "json"]];
+  rows.forEach(r=>rowsAoa.push([r.id, ...splitCells(JSON.stringify(r))]));
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rowsAoa), "DB_sales_rows");
+
+  const setAoa = [["key", "json"]];
+  settings.forEach(s=>setAoa.push([s.key, ...splitCells(JSON.stringify({ key:s.key, items:settingItems(s),
+    updated_at:s.updated_at||null, updated_name:s.updated_name||null }))]));
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(setAoa), "DB_app_settings");
+
+  const meta = [["format", BACKUP_FORMAT], ["created_at", at], ["created_by", ME ? ME.name : ""],
+                ["rows", rows.length], ["settings", settings.length]];
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(meta), "DB_meta");
+  return wb;
+}
+
+/** [전체 백업] — opt.prefix: 파일 이름 앞부분, opt.silent: 백업 기록을 남기지 않음 */
+async function doFullBackup(opt){
+  opt = opt || {};
+  const say = opt.say || (t=>{ const el = $("bkMsg"); if(el){ el.className = "msg"; el.textContent = t; } });
+  say("백업 준비 중… 매출 데이터를 불러옵니다.");
+  const rows = await fetchAllSalesRows(n=>say(`매출 데이터 불러오는 중… ${comma(n)}건`));
+  const settings = await fetchAllSettings();
+  const wb = buildBackupWorkbook(rows, settings);
+  const file = `${opt.prefix || "매출관리데스크_전체백업"}_${nowStamp()}.xlsx`;
+  saveWorkbook(wb, file);
+
+  /* 마지막 백업 기록 — 팀장·마스터만 (설정 저장 권한) */
+  if(!opt.silent && isAdmin()){
+    try{ await saveSetting("last_backup", { at:new Date().toISOString(), by:ME.name, rows:rows.length, settings:settings.length }); }
+    catch(e){ /* 기록 실패는 백업 자체와 무관 */ }
+  }
+  return { rows: rows.length, settings: settings.length, file };
+}
+
+/* ---------- 설정 탭 카드 ---------- */
+function backupAge(){
+  const lb = SETTINGS.last_backup;
+  return (lb && lb.at) ? daysAgo(lb.at) : Infinity;
+}
+function renderBackupCard(){
+  const card = $("backupCard"); if(!card) return;
+  const admin = isAdmin();
+  const lb = SETTINGS.last_backup;
+  const age = backupAge();
+  const warn = age > BACKUP_REMIND_DAYS;
+  const status = !lb || !lb.at
+    ? `<span class="bk-stat warn">전체 백업 기록이 아직 없습니다</span>`
+    : `<span class="bk-stat ${warn?"warn":"ok"}">마지막 전체 백업 ${stamp(lb.at)} (${agoText(lb.at)}) · ${esc(lb.by||"-")} · ${comma(lb.rows||0)}건</span>`;
+
+  card.innerHTML = `
+    <div class="card-h">
+      <h2>데이터 백업 · 복원</h2>
+      <span class="hint" style="margin:0">무료 플랜은 자동 백업이 없어, 이 파일이 유일한 복구 수단입니다. <b>월 1회 이상</b> 전체 백업을 권장합니다.</span>
+      <div class="spacer"></div>${status}
+    </div>
+    <div class="card-b bk-grid">
+      <div class="bk-box">
+        <div class="bk-t">⬇ 전체 백업</div>
+        <ul class="bk-ul">
+          <li><b>전 연도</b> 매출 데이터 (등록·수정 정보 포함)</li>
+          <li>설정값 — 매출목표 · 상품별 목표 · 렙사 목표 · 추가예상 · 선택 항목</li>
+          <li>엑셀 파일 1개 (드라이브 등 안전한 곳에 보관)</li>
+        </ul>
+        <button id="btnBackup" class="btn primary">전체 백업 내려받기</button>
+        <div id="bkMsg" class="msg"></div>
+      </div>
+      <div class="bk-box">
+        <div class="bk-t">⬆ 백업 복원</div>
+        <ul class="bk-ul">
+          <li>백업 파일을 올리면 <b>지금 데이터와 비교</b>해 먼저 보여 줍니다</li>
+          <li><b>사라진 건만 되살리기</b> 또는 <b>백업 시점으로 되돌리기</b> 중 선택</li>
+          <li>되돌리기 전에 지금 상태를 자동으로 한 번 더 백업합니다</li>
+        </ul>
+        ${admin ? `<button id="btnRestore" class="btn">백업 파일로 복원</button>`
+                : `<div class="hint" style="margin:0">복원은 팀장·마스터만 할 수 있습니다.</div>`}
+      </div>
+    </div>`;
+
+  $("btnBackup").onclick = async ()=>{
+    const b = $("btnBackup"); b.disabled = true;
+    try{
+      const r = await doFullBackup();
+      const el = $("bkMsg");
+      el.className = "msg ok";
+      el.textContent = `✓ ${r.file} — 매출 ${comma(r.rows)}건 · 설정 ${comma(r.settings)}개를 내려받았습니다.`;
+      toast("전체 백업 파일을 내려받았습니다.");
+      if(isAdmin()){ const keep = el.textContent; renderBackupCard(); $("bkMsg").className = "msg ok"; $("bkMsg").textContent = keep; }
+    }catch(e){
+      const el = $("bkMsg"); el.className = "msg err"; el.textContent = "백업 실패: " + (e.message || e);
+    }finally{ const b2 = $("btnBackup"); if(b2) b2.disabled = false; }
+  };
+  if(admin) $("btnRestore").onclick = openRestore;
+}
+
+/** 접속 시 한 번 — 마지막 백업이 오래됐으면 알려 줍니다 (팀장·마스터) */
+function remindBackup(){
+  if(!isAdmin()) return;
+  const age = backupAge();
+  if(age <= BACKUP_REMIND_DAYS) return;
+  toast(isFinite(age)
+    ? `마지막 전체 백업 후 ${Math.floor(age)}일이 지났습니다 — 설정 › 데이터 백업·복원`
+    : "전체 백업을 아직 한 번도 받지 않았습니다 — 설정 › 데이터 백업·복원", 6000);
+}
+
+/* ---------- 복원 ---------- */
+function openRestore(){
+  RS = null;
+  $("rsFile").value = "";
+  $("rsPreview").classList.add("hide");
+  $("rsOpts").classList.add("hide");
+  $("rsMsg").textContent = ""; $("rsMsg").className = "msg";
+  $("btnDoRestore").disabled = true;
+  $("restoreModal").classList.remove("hide");
+}
+
+/** 백업 파일 읽기 → { meta, rows, settings } */
+async function parseBackupFile(file){
+  const wb = await readWorkbook(file);
+  const shMeta = wb.Sheets["DB_meta"], shRows = wb.Sheets["DB_sales_rows"], shSet = wb.Sheets["DB_app_settings"];
+  if(!shMeta || !shRows)
+    throw new Error("매출관리 데스크 전체 백업 파일이 아닙니다. 설정 › [전체 백업 내려받기]로 받은 파일을 골라 주세요.");
+  const meta = {};
+  XLSX.utils.sheet_to_json(shMeta, { header:1, raw:true, defval:null }).forEach(r=>{ if(r && r[0]) meta[r[0]] = r[1]; });
+  if(meta.format !== BACKUP_FORMAT) throw new Error(`알 수 없는 백업 형식입니다 (${meta.format || "없음"}).`);
+
+  const rows = [], bad = [];
+  XLSX.utils.sheet_to_json(shRows, { header:1, raw:true, defval:null }).slice(1).forEach((r,i)=>{
+    if(!r || !r[0]) return;
+    try{
+      const o = JSON.parse(joinCells(r.slice(1)));
+      if(!o || !o.id) throw new Error("id 없음");
+      rows.push(o);
+    }catch(e){ bad.push(i+2); }
+  });
+  const settings = [];
+  if(shSet) XLSX.utils.sheet_to_json(shSet, { header:1, raw:true, defval:null }).slice(1).forEach((r,i)=>{
+    if(!r || !r[0]) return;
+    try{ const o = JSON.parse(joinCells(r.slice(1))); if(o && o.key) settings.push(o); else bad.push("설정 "+(i+2)); }
+    catch(e){ bad.push("설정 "+(i+2)); }
+  });
+  if(Number(meta.rows) && rows.length + bad.length < Number(meta.rows))
+    throw new Error(`백업 파일이 손상된 것 같습니다 (기록 ${comma(meta.rows)}건, 읽힘 ${comma(rows.length)}건).`);
+  return { meta, rows: dedupeById(rows), settings, bad };
+}
+
+/** 두 행이 같은 내용인지 (빈 값·null 은 같게 봅니다) */
+const normV = v => v==null ? "" : String(v);
+function sameRow(a, b){
+  return ROW_KEYS.every(k => k==="id" || normV(a[k]) === normV(b[k]));
+}
+/** DB 에 다시 넣을 모양으로 */
+function cleanRow(r){
+  const o = {};
+  ROW_KEYS.forEach(k=>{ if(Object.prototype.hasOwnProperty.call(r, k)) o[k] = r[k]; });
+  return o;
+}
+const sumAmt = rows => rows.reduce((s,r)=>s+(Number(r.amount)||0),0);
+
+async function previewRestore(file){
+  const msg = $("rsMsg"); msg.className = "msg"; msg.textContent = "백업 파일을 읽는 중…";
+  $("btnDoRestore").disabled = true;
+  try{
+    const B = await parseBackupFile(file);
+    msg.textContent = "지금 데이터와 비교하는 중…";
+    const cur = await fetchAllSalesRows();
+    const curSet = await fetchAllSettings();
+    const curMap = new Map(cur.map(r=>[r.id, r]));
+    const bakMap = new Map(B.rows.map(r=>[r.id, r]));
+    const onlyBackup  = B.rows.filter(r=>!curMap.has(r.id));               // 지금은 없는 건 (지워졌거나 사라진 건)
+    const onlyCurrent = cur.filter(r=>!bakMap.has(r.id));                  // 백업 이후 새로 등록된 건
+    const changed     = B.rows.filter(r=>curMap.has(r.id) && !sameRow(r, curMap.get(r.id)));
+    const same        = B.rows.length - onlyBackup.length - changed.length;
+    const curSetMap   = new Map(curSet.map(s=>[s.key, JSON.stringify(settingItems(s))]));
+    const setDiff     = B.settings.filter(s=>!SKIP_RESTORE_KEYS.includes(s.key)
+                          && curSetMap.get(s.key) !== JSON.stringify(s.items));
+    RS = { file: file.name, B, cur, onlyBackup, onlyCurrent, changed, same, setDiff };
+
+    const line = (lab, rows, note, cls="") => `<tr class="${cls}"><td>${lab}</td><td class="num">${comma(rows.length)}건</td>
+      <td class="num">${comma(sumAmt(rows))}원</td><td class="dim" style="white-space:normal">${note}</td></tr>`;
+    $("rsPreview").innerHTML = `
+      <div class="rs-head">
+        <div><b>${esc(file.name)}</b></div>
+        <div class="hint" style="margin:2px 0 0">백업 시각 <b>${stamp(B.meta.created_at)}</b> (${agoText(B.meta.created_at)}) ·
+          ${esc(B.meta.created_by||"-")} · 매출 ${comma(B.rows.length)}건 · 설정 ${comma(B.settings.length)}개
+          ${B.bad.length ? ` · <span style="color:var(--danger)">읽지 못한 줄 ${B.bad.length}개</span>` : ""}</div>
+      </div>
+      <table class="grid rs-tbl">
+        <thead><tr><th class="nos">비교 (백업 ↔ 지금)</th><th class="num nos">건수</th><th class="num nos">금액</th><th class="nos">복원하면</th></tr></thead>
+        <tbody>
+          ${line("백업에만 있음 <span class='hint'>(지금은 없음)</span>", onlyBackup, "두 방식 모두 <b>다시 넣습니다</b>", onlyBackup.length?"rs-hot":"")}
+          ${line("내용이 달라짐", changed, "되돌리기: 백업 내용으로 <b>되돌립니다</b> · 사라진 건만: 그대로 둠", changed.length?"rs-warn":"")}
+          ${line("지금만 있음 <span class='hint'>(백업 이후 등록)</span>", onlyCurrent, "되돌리기: <b>지웁니다</b> · 사라진 건만: 그대로 둠", onlyCurrent.length?"rs-warn":"")}
+          <tr><td>같음</td><td class="num">${comma(same)}건</td><td class="num"></td><td class="dim">변화 없음</td></tr>
+          <tr class="tot"><td>지금 DB 전체</td><td class="num">${comma(cur.length)}건</td><td class="num">${comma(sumAmt(cur))}원</td>
+            <td class="dim">설정값 중 백업과 다른 항목 ${setDiff.length}개${setDiff.length?` (${setDiff.map(s=>esc(SETTING_NAME[s.key]||s.key)).join(", ")})`:""}</td></tr>
+        </tbody>
+      </table>`;
+    $("rsPreview").classList.remove("hide");
+    $("rsOpts").classList.remove("hide");
+    $("rsSetLbl").textContent = setDiff.length ? `설정값도 백업 시점으로 되돌리기 (다른 항목 ${setDiff.length}개)` : "설정값도 백업 시점으로 되돌리기 (지금과 같음)";
+    $("rsWithSet").checked = false;
+    syncRestoreMode();
+    msg.textContent = "";
+  }catch(e){
+    RS = null;
+    $("rsPreview").classList.add("hide"); $("rsOpts").classList.add("hide");
+    msg.className = "msg err"; msg.textContent = e.message || String(e);
+  }
+}
+
+const SETTING_NAME = { targets:"매출목표", product_targets:"상품별 목표", rep_targets:"렙사 목표", forecast:"추가예상",
+  rep:"미디어렙 목록", channel:"채널 목록", product:"상품 목록", industry:"업종 목록", promotion:"프로모션 목록",
+  added_value:"Added Value 목록", years:"연도 탭" };
+
+function restoreMode(){ const el = document.querySelector('input[name="rsMode"]:checked'); return el ? el.value : "add"; }
+function syncRestoreMode(){
+  if(!RS) return;
+  const mode = restoreMode(), withSet = $("rsWithSet").checked;
+  const replace = mode === "replace";
+  $("rsConfirmBox").classList.toggle("hide", !replace);
+  const n = replace ? RS.onlyBackup.length + RS.changed.length + RS.onlyCurrent.length : RS.onlyBackup.length;
+  const s = withSet ? RS.setDiff.length : 0;
+  $("rsSummary").innerHTML = replace
+    ? `다시 넣기 <b>${comma(RS.onlyBackup.length)}</b>건 · 되돌리기 <b>${comma(RS.changed.length)}</b>건 · 지우기 <b style="color:var(--danger)">${comma(RS.onlyCurrent.length)}</b>건`
+      + (withSet ? ` · 설정 <b>${s}</b>개` : "") + ` — 실행 직전 지금 상태를 자동 백업합니다.`
+    : `다시 넣기 <b>${comma(RS.onlyBackup.length)}</b>건` + (withSet ? ` · 설정 <b>${s}</b>개 되돌리기` : "")
+      + ` — 지금 있는 데이터는 바꾸거나 지우지 않습니다.`;
+  const ok = (n + s) > 0 && (!replace || $("rsConfirm").value.trim() === "복원");
+  $("btnDoRestore").disabled = !ok;
+  $("btnDoRestore").textContent = replace ? "백업 시점으로 되돌리기" : "사라진 건 되살리기";
+  $("btnDoRestore").className = replace ? "btn danger" : "btn primary";
+  if((n + s) === 0) $("rsSummary").innerHTML = "되살릴 내용이 없습니다 — 지금 데이터가 백업과 같습니다.";
+}
+
+/** 백업에 있던 건을 다시 넣기 — 권한(등록자 제한)에 막히면 등록자만 나로 바꿔 다시 시도 */
+async function insertRestoreRows(rows, prog){
+  let ok = 0, owner = 0; const fail = [];
+  const B = 200;
+  for(let i=0;i<rows.length;i+=B){
+    const chunk = rows.slice(i, i+B);
+    const { error } = await sb.from("sales_rows").insert(chunk);
+    if(!error){ ok += chunk.length; prog(ok); continue; }
+    for(const r of chunk){                                   // 묶음이 실패하면 한 건씩
+      let { error:e1 } = await sb.from("sales_rows").insert(r);
+      if(e1 && /row-level security|permission|foreign key/i.test(e1.message||"")){
+        ({ error:e1 } = await sb.from("sales_rows").insert({ ...r, created_by: ME.id }));
+        if(!e1){ ok++; owner++; prog(ok); continue; }
+      }
+      if(!e1 || e1.code === "23505" || /duplicate key/i.test(e1.message||"")){ ok++; prog(ok); continue; }
+      fail.push({ id:r.id, advertiser:r.advertiser, msg:e1.message });
+    }
+  }
+  return { ok, owner, fail };
+}
+
+async function doRestore(){
+  if(!RS || !isAdmin()) return;
+  const mode = restoreMode(), replace = mode === "replace", withSet = $("rsWithSet").checked;
+  if(replace && $("rsConfirm").value.trim() !== "복원"){ toast("확인란에 '복원'을 입력해 주세요."); return; }
+  const q = replace
+    ? `백업(${stamp(RS.B.meta.created_at)}) 시점으로 되돌립니다.\n\n`
+      + `· 다시 넣기 ${comma(RS.onlyBackup.length)}건\n· 되돌리기 ${comma(RS.changed.length)}건\n· 지우기 ${comma(RS.onlyCurrent.length)}건\n`
+      + (withSet ? `· 설정 ${RS.setDiff.length}개 되돌리기\n` : "")
+      + `\n실행 직전 지금 상태를 자동 백업합니다. 진행할까요?`
+    : `백업에만 있는 ${comma(RS.onlyBackup.length)}건을 다시 넣습니다.`
+      + (withSet ? `\n설정 ${RS.setDiff.length}개도 백업 시점으로 되돌립니다.` : "") + `\n진행할까요?`;
+  if(!confirm(q)) return;
+
+  const btn = $("btnDoRestore"), msg = $("rsMsg");
+  btn.disabled = true; msg.className = "msg";
+  const say = t => { msg.textContent = t; };
+  try{
+    /* ① 안전장치 — 바꾸기 전에 지금 상태를 한 번 더 백업 */
+    if(replace || withSet){
+      say("지금 상태를 먼저 백업하는 중…");
+      await doFullBackup({ prefix:"복원전_자동백업", silent:true, say });
+    }
+    /* ② 사라진 건 다시 넣기 */
+    let ins = { ok:0, owner:0, fail:[] };
+    if(RS.onlyBackup.length){
+      ins = await insertRestoreRows(RS.onlyBackup.map(cleanRow), n=>say(`다시 넣는 중… ${comma(n)} / ${comma(RS.onlyBackup.length)}건`));
+    }
+    let upd = 0, del = 0; const fail = [...ins.fail];
+    if(replace){
+      /* ③ 달라진 건 되돌리기 */
+      for(const r of RS.changed){
+        const rec = cleanRow(r); delete rec.id;
+        const { error } = await sb.from("sales_rows").update(rec).eq("id", r.id);
+        if(error) fail.push({ id:r.id, advertiser:r.advertiser, msg:error.message }); else upd++;
+        if(upd % 20 === 0) say(`되돌리는 중… ${comma(upd)} / ${comma(RS.changed.length)}건`);
+      }
+      /* ④ 백업 이후 생긴 건 지우기 */
+      const ids = RS.onlyCurrent.map(r=>r.id);
+      for(let i=0;i<ids.length;i+=200){
+        const part = ids.slice(i, i+200);
+        const { error } = await sb.from("sales_rows").delete().in("id", part);
+        if(error) fail.push({ id:"-", advertiser:`${part.length}건 삭제`, msg:error.message }); else del += part.length;
+        say(`정리하는 중… ${comma(del)} / ${comma(ids.length)}건`);
+      }
+    }
+    /* ⑤ 설정값 */
+    let setN = 0;
+    if(withSet){
+      for(const s of RS.setDiff){
+        try{ await saveSetting(s.key, s.items); setN++; }
+        catch(e){ fail.push({ id:"설정", advertiser:SETTING_NAME[s.key]||s.key, msg:e.message }); }
+      }
+    }
+
+    await loadSettings(); refreshOptionLists();
+    clearYearCache(); await loadYears(); await loadYear(YEAR);
+    const parts = [`다시 넣기 ${comma(ins.ok)}건`];
+    if(replace) parts.push(`되돌리기 ${comma(upd)}건`, `지우기 ${comma(del)}건`);
+    if(withSet) parts.push(`설정 ${setN}개`);
+    msg.className = fail.length ? "msg err" : "msg ok";
+    msg.innerHTML = `${fail.length ? "일부만 복원했습니다" : "✓ 복원을 마쳤습니다"} — ${parts.join(" · ")}`
+      + (ins.owner ? `<br>권한 때문에 ${comma(ins.owner)}건은 등록자 칸만 본인으로 바꿔 넣었습니다 (등록자 이름은 그대로).` : "")
+      + (fail.length ? `<br>실패 ${fail.length}건: ${fail.slice(0,5).map(f=>esc(`${f.advertiser||f.id} (${f.msg})`)).join(", ")}${fail.length>5?" …":""}` : "");
+    toast(fail.length ? "복원 중 일부가 실패했습니다. 창의 안내를 확인해 주세요." : "백업 복원을 마쳤습니다.");
+    RS = null; $("rsOpts").classList.add("hide");
+  }catch(e){
+    msg.className = "msg err"; msg.textContent = "복원 실패: " + (e.message || e);
+    btn.disabled = false;
+  }
+}
+
+function bindRestore(){
+  const drop = $("rsDrop");
+  drop.onclick = ()=> $("rsFile").click();
+  $("rsFile").onchange = e=>{ if(e.target.files[0]) previewRestore(e.target.files[0]); };
+  ["dragenter","dragover"].forEach(ev=>drop.addEventListener(ev, e=>{ e.preventDefault(); drop.classList.add("on"); }));
+  ["dragleave","drop"].forEach(ev=>drop.addEventListener(ev, e=>{ e.preventDefault(); drop.classList.remove("on"); }));
+  drop.addEventListener("drop", e=>{ const f = e.dataTransfer.files[0]; if(f) previewRestore(f); });
+  document.querySelectorAll('input[name="rsMode"]').forEach(r=>r.onchange = syncRestoreMode);
+  $("rsWithSet").onchange = syncRestoreMode;
+  $("rsConfirm").oninput = syncRestoreMode;
+  $("btnDoRestore").onclick = doRestore;
+}
+</script>
+<script>
 /* ===================== 엑셀 내려받기 ===================== */
 function exportExcel(){
   const list = VIEW==="list" ? filtered() : ROWS.slice().sort((a,b)=>String(a.propose_date).localeCompare(String(b.propose_date)));
@@ -4306,7 +4821,7 @@ function showPreview(rows, fname){
 }
 
 const dupKey = r => [r.propose_date, r.revenue_month, r.stage, r.advertiser, r.brand,
-                     r.product, r.rep, r.agency, Number(r.amount)||0].join("");
+                     r.product, r.rep, r.agency, Number(r.amount)||0].join("\u0001");
 
 async function doImport(){
   if(!IMPORT_ROWS) return;
@@ -4373,6 +4888,7 @@ function bindUI(){
     m.addEventListener("mousedown", e=>{ if(e.target===m) m.classList.add("hide"); });
   });
   bindRowPanel();
+  bindRestore();
 
   let t = null;
   $("fQ").addEventListener("input", ()=>{ clearTimeout(t); t = setTimeout(()=>{ PAGE=1; renderList(); }, 200); });
